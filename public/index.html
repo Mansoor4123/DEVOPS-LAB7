@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TaskFlow</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; font-family: system-ui, sans-serif; color: #e5e7eb;
+           background: radial-gradient(circle at top left, #312e81, #0b1020 55%); }
+    main { max-width: 1000px; margin: auto; padding: 40px 16px; }
+    h1 { margin: 0; font-size: 2.2rem; }
+    .sub { color: #9ca3af; margin-top: 4px; }
+    .bar { height: 8px; background: #ffffff1a; border-radius: 99px; overflow: hidden; }
+    #progress { height: 100%; width: 0; transition: width .3s;
+                background: linear-gradient(90deg, #6366f1, #22d3ee); }
+    form { display: flex; gap: 10px; flex-wrap: wrap; margin: 24px 0; }
+    input, select, button { font: inherit; color: inherit; padding: 10px 14px; border-radius: 10px;
+           border: 1px solid #ffffff26; background: #111827cc; }
+    input { flex: 1; min-width: 200px; }
+    button { cursor: pointer; }
+    form button { background: #6366f1; border: 0; font-weight: 600; }
+    #error { color: #fca5a5; min-height: 1.4em; margin: -12px 0 8px; }
+    .board { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+    section { background: #ffffff0d; border: 1px solid #ffffff1a; border-radius: 16px; padding: 14px; }
+    h2 { font-size: 1rem; margin: 4px 0 14px; }
+    .card { background: #111827; border-radius: 12px; padding: 12px; margin-bottom: 10px;
+            border-left: 4px solid; overflow-wrap: anywhere; }
+    .low { border-color: #34d399; }
+    .medium { border-color: #fbbf24; }
+    .high { border-color: #f87171; }
+    .meta { color: #9ca3af; font-size: .8rem; margin: 4px 0 10px; text-transform: capitalize; }
+    .card button { padding: 4px 10px; margin-right: 6px; font-size: .85rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>TaskFlow</h1>
+    <p class="sub" id="summary">Loading...</p>
+    <div class="bar"><div id="progress"></div></div>
+    <form id="form">
+      <input id="title" placeholder="What needs to be done?" maxlength="100" aria-label="Task title" required>
+      <select id="priority" aria-label="Priority">
+        <option value="low">Low</option>
+        <option value="medium" selected>Medium</option>
+        <option value="high">High</option>
+      </select>
+      <button type="submit">+ Add task</button>
+    </form>
+    <p id="error"></p>
+    <div class="board">
+      <section><h2>To Do</h2><div id="todo"></div></section>
+      <section><h2>In Progress</h2><div id="doing"></div></section>
+      <section><h2>Done</h2><div id="done"></div></section>
+    </div>
+  </main>
+  <script>
+    const order = ["todo", "doing", "done"];
+    const $ = (id) => document.getElementById(id);
+
+    async function api(url, method = "GET", body) {
+      const response = await fetch(url, { method, body: body && JSON.stringify(body) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      return data;
+    }
+
+    async function run(action) {
+      try {
+        $("error").textContent = "";
+        await action();
+        render(await api("/api/tasks"));
+      } catch (err) {
+        $("error").textContent = err.message;
+      }
+    }
+
+    // textContent keeps typed text from being treated as HTML
+    function element(tag, text, className = "") {
+      const node = document.createElement(tag);
+      node.textContent = text;
+      node.className = className;
+      return node;
+    }
+
+    function render(tasks) {
+      order.forEach((status) => $(status).replaceChildren());
+      for (const task of tasks) {
+        const card = element("div", "", "card " + task.priority);
+        card.append(element("div", task.title), element("div", task.priority + " priority", "meta"));
+        const button = (label, name, action) => {
+          const node = element("button", label);
+          node.setAttribute("aria-label", name);
+          node.onclick = () => run(action);
+          card.append(node);
+        };
+        const url = "/api/tasks/" + task.id;
+        const i = order.indexOf(task.status);
+        if (i > 0) button("←", "Move back", () => api(url, "PATCH", { status: order[i - 1] }));
+        if (i < 2) button("→", "Move forward", () => api(url, "PATCH", { status: order[i + 1] }));
+        button("Delete", "Delete task", () => api(url, "DELETE"));
+        $(task.status).append(card);
+      }
+      const done = tasks.filter((t) => t.status === "done").length;
+      $("summary").textContent = done + " of " + tasks.length + " tasks completed";
+      $("progress").style.width = (tasks.length ? (done / tasks.length) * 100 : 0) + "%";
+    }
+
+    $("form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      run(async () => {
+        await api("/api/tasks", "POST", { title: $("title").value, priority: $("priority").value });
+        $("title").value = "";
+      });
+    });
+
+    run(async () => {});
+  </script>
+</body>
+</html>
