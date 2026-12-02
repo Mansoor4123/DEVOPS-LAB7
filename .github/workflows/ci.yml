@@ -1,4 +1,4 @@
-name: CI Pipeline
+name: CI/CD Pipeline
 
 on:
   push:
@@ -23,3 +23,37 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+  deploy:
+    # CD: runs only after tests pass, and only for pushes to main (not PRs)
+    needs: build-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Set up Node
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Install production dependencies
+        run: npm ci --omit=dev
+
+      - name: Start the app
+        run: |
+          nohup node server.js > app.log 2>&1 &
+          sleep 2
+
+      - name: Smoke test
+        run: curl --fail --retry 10 --retry-delay 1 --retry-connrefused http://localhost:3000/health
+
+      - name: Package release
+        run: tar --exclude=.git --exclude=node_modules --exclude=app.log -czf taskflow-release.tgz .
+
+      - name: Upload release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: taskflow-release
+          path: taskflow-release.tgz
